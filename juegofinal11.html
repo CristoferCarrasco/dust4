@@ -161,6 +161,9 @@ body.is-mobile #mobile-controls { display: block; }
 .si-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 8px; margin-bottom: 16px; }
 .si { background: #131313; border: 1px solid #252525; padding: 10px; cursor: pointer; transition: all .12s; }
 .si:hover:not(.owned):not(.poor) { border-color: #fc0; background: #1a1600; }
+.si.gp-selected { border-color: #fc0; background: #2a2200; box-shadow: 0 0 0 2px #fc0 inset; }
+.si.gp-selected.owned { box-shadow: 0 0 0 2px #0f0 inset; }
+.si.gp-selected.poor { box-shadow: 0 0 0 2px #f00 inset; }
 .si.owned { border-color: #0f0; opacity: .5; cursor: default; }
 .si.poor { opacity: .3; cursor: not-allowed; }
 .si-name { font-size: 11px; color: #fff; font-weight: bold; margin-bottom: 2px; }
@@ -280,7 +283,7 @@ body.is-mobile .m-close-shop { display: block; }
     <div class="reload-ind" id="ri2">RECARGANDO...</div><div class="killfeed" id="kf2"></div><div class="interact-prompt" id="int2"></div><div class="hit-ind" id="hi2">✖</div><div class="dmg-vig" id="dv2"></div>
     <div class="round-banner"><div class="rb-main" id="rbm2"></div><div class="rb-sub" id="rbs2"></div><div class="rb-hint" id="rbh2"></div></div>
     <div class="round-tracker"><div class="rt-round" id="rtr2">RONDA 1</div><div class="rt-kills" id="rtk2"></div></div><div class="gp-ind connected" id="gpi2">🎮 Sin mando</div>
-    <div class="shop-overlay" id="shop2"><div class="spanel"><h2 id="stitle2">🛒 Armería J2 — [Y/△] cerrar</h2><div class="shop-cr" id="scr2"></div><div class="ss"><h3>⚔ Armas</h3><div class="si-grid" id="sw2"></div></div><div class="ss"><h3>🛡 Equipamiento y Consumibles</h3><div class="si-grid" id="sa2"></div></div></div></div>
+    <div class="shop-overlay" id="shop2"><div class="spanel"><h2 id="stitle2">🛒 Armería J2 — D-Pad/LS mover · A comprar · B/Y cerrar</h2><div class="shop-cr" id="scr2"></div><div class="ss"><h3>⚔ Armas</h3><div class="si-grid" id="sw2"></div></div><div class="ss"><h3>🛡 Equipamiento y Consumibles</h3><div class="si-grid" id="sa2"></div></div></div></div>
   </div>
 
   <!-- Controles Mobile -->
@@ -1379,7 +1382,7 @@ function separateEnemies() {
 function syncUI() { locked = !!document.pointerLockElement; if(!isMobile) document.getElementById('plock').classList.toggle('gone', gameActive || locked || P1.shopOpen || P2.shopOpen); }
 document.addEventListener('pointerlockchange', syncUI);
 
-function openShop(p) { p.shopOpen = true; p.shopCursor = 0; if (p.idx === 0) { if (document.pointerLockElement) { document.exitPointerLock(); } document.body.classList.add('shop-open'); } buildShop(p); document.getElementById('shop' + (p.idx + 1)).classList.add('open'); syncUI(); }
+function openShop(p) { p.shopOpen = true; p.shopCursor = 0; if (p.idx === 1) { _p2ShopStickX = 0; _p2ShopStickY = 0; } if (p.idx === 0) { if (document.pointerLockElement) { document.exitPointerLock(); } document.body.classList.add('shop-open'); } buildShop(p); document.getElementById('shop' + (p.idx + 1)).classList.add('open'); syncUI(); }
 function closeShop(p) { 
     p.shopOpen = false; 
     document.getElementById('shop' + (p.idx + 1)).classList.remove('open'); 
@@ -1398,6 +1401,59 @@ const closeBtnM1 = document.getElementById('close-shop-m1');
 closeBtnM1.addEventListener('touchstart', (e) => { e.preventDefault(); closeShop(P1); });
 closeBtnM1.addEventListener('click', (e) => { e.preventDefault(); closeShop(P1); });
 
+// ===== Helpers para navegacion de la tienda con mando (J2) =====
+// Devuelve los nodos .si visibles de la tienda del jugador p, en orden DOM.
+function getShopItems(p) {
+    const n = p.idx + 1;
+    const root = document.getElementById('shop' + n);
+    if (!root) return [];
+    return Array.from(root.querySelectorAll('.si'));
+}
+function highlightShopItem(p) {
+    const items = getShopItems(p);
+    if (!items.length) return;
+    if (p.shopCursor == null || p.shopCursor < 0) p.shopCursor = 0;
+    if (p.shopCursor >= items.length) p.shopCursor = items.length - 1;
+    items.forEach((el, i) => el.classList.toggle('gp-selected', i === p.shopCursor));
+    const sel = items[p.shopCursor];
+    if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+function moveShopCursor(p, dx, dy) {
+    const items = getShopItems(p);
+    if (!items.length) return;
+    if (p.shopCursor == null) p.shopCursor = 0;
+    // Calcula columnas observando la posicion vertical: items con el mismo "top" estan en la misma fila.
+    const rects = items.map(el => el.getBoundingClientRect());
+    const firstTop = rects[0].top;
+    let cols = 0;
+    for (const r of rects) { if (Math.abs(r.top - firstTop) < 2) cols++; else break; }
+    if (cols < 1) cols = 1;
+    let idx = p.shopCursor;
+    if (dx) {
+        idx += dx;
+        if (idx < 0) idx = items.length - 1;
+        if (idx >= items.length) idx = 0;
+    } else if (dy) {
+        const target = idx + dy * cols;
+        if (target >= 0 && target < items.length) idx = target;
+        else if (dy > 0) idx = Math.min(items.length - 1, idx + (items.length % cols || cols));
+        else idx = Math.max(0, idx - cols);
+    }
+    p.shopCursor = idx;
+    highlightShopItem(p);
+}
+function buyShopCursor(p) {
+    const items = getShopItems(p);
+    if (!items.length) return;
+    const sel = items[p.shopCursor || 0];
+    if (!sel) return;
+    const i = parseInt(sel.getAttribute('data-idx'), 10);
+    const item = SHOP_DATA[i];
+    if (!item) return;
+    if (sel.classList.contains('owned') || sel.classList.contains('poor')) return;
+    buyItem(p, item);
+}
+
 function buildShop(p) {
   const n = p.idx + 1; document.getElementById('scr' + n).textContent = 'Créditos: ' + p.credits;
   ['sw', 'sa'].forEach(id => document.getElementById(id + n).innerHTML = '');
@@ -1415,9 +1471,10 @@ function buildShop(p) {
     const handleBuy = (e) => { e.preventDefault(); if (!owned && !poor && p.idx === 0) buyItem(p, item); };
     div.addEventListener('click', handleBuy);
     div.addEventListener('touchstart', handleBuy);
-    
     document.getElementById((item.type === 'weapon' ? 'sw' : 'sa') + n).appendChild(div);
   }); 
+  // Refresca el resaltado del cursor del mando si la tienda esta abierta
+  if (p.shopOpen) highlightShopItem(p);
 }
 
 function buyItem(p, item) { 
@@ -2302,7 +2359,10 @@ function loop(ts) {
  
     // ===== INPUT DEL J2 (mando) =====
     // En split-screen el J2 se controla EXCLUSIVAMENTE con el primer mando conectado.
-    if (splitActive && !P2.shopOpen && !P2.dead) {
+    if (splitActive && P2.shopOpen) {
+        // En la tienda solo se procesan inputs de UI del mando (navegar/comprar/cerrar)
+        handleP2ShopGamepad();
+    } else if (splitActive && !P2.shopOpen && !P2.dead) {
         const gp2 = pollGamepadP2();
         let mx2 = gp2.mx, mz2 = gp2.mz;
         let dyaw2 = gp2.dyaw, dpitch2 = gp2.dpitch;
@@ -2522,6 +2582,70 @@ function pollGamepadP2() {
     if (gpRising(gp, 'p2_mine', BIND_GP.placeMine)) { if ((P2.throwables.mine || 0) > 0) { switchWep(P2, 5); tryShoot(P2); } }
  
     return { connected:true, mx, mz, dyaw, dpitch, sprint, shoot, aim };
+}
+
+// Manejo del mando del J2 mientras la tienda esta abierta:
+// - D-Pad / stick izquierdo: mover el cursor por los items.
+// - A: comprar item seleccionado.
+// - B / Y / Back(Select): cerrar la tienda.
+// El stick izquierdo se gestiona como "rising edge" para evitar avances continuos.
+let _p2ShopStickX = 0, _p2ShopStickY = 0;
+function handleP2ShopGamepad() {
+    if (!gamepadEnabled) return;
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    let gp = null;
+    for (let i = 0; i < pads.length; i++) { if (pads[i] && pads[i].connected) { gp = pads[i]; break; } }
+    if (!gp) return;
+
+    // Cerrar tienda con boton de tienda configurado, B (cancel) o Y (interact).
+    // Usamos las MISMAS keys de _gpPrev que pollGamepadP2 para no dejar estados desfasados
+    // (asi al cerrar la tienda con B, el frame siguiente no detecta un rising falso de crouch).
+    const closeByShop  = gpRising(gp, 'p2_shop',     BIND_GP.shop);
+    const closeByB     = gpRising(gp, 'p2_crouch',   BIND_GP.crouch);
+    const closeByY     = gpRising(gp, 'p2_interact', BIND_GP.interact);
+    if (closeByShop || closeByB || closeByY) {
+        closeShop(P2);
+        return;
+    }
+
+    // Navegacion D-Pad (rising edge)
+    if (gpRising(gp, 'p2_shop_left',  14)) moveShopCursor(P2, -1, 0);
+    if (gpRising(gp, 'p2_shop_right', 15)) moveShopCursor(P2,  1, 0);
+    if (gpRising(gp, 'p2_shop_up',    12)) moveShopCursor(P2,  0,-1);
+    if (gpRising(gp, 'p2_shop_down',  13)) moveShopCursor(P2,  0, 1);
+
+    // Navegacion con stick izquierdo (con histeresis)
+    const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+    const TH = 0.6;
+    let nx = 0, ny = 0;
+    if (ax >  TH) nx =  1; else if (ax < -TH) nx = -1;
+    if (ay >  TH) ny =  1; else if (ay < -TH) ny = -1;
+    if (nx !== _p2ShopStickX) {
+        if (nx !== 0) moveShopCursor(P2, nx, 0);
+        _p2ShopStickX = nx;
+    }
+    if (ny !== _p2ShopStickY) {
+        if (ny !== 0) moveShopCursor(P2, 0, ny);
+        _p2ShopStickY = ny;
+    }
+
+    // Comprar con A (boton de salto). Usamos la misma key 'p2_jump' que pollGamepadP2
+    // para evitar que tras comprar y mantener A se dispare un salto falso al cerrar la tienda.
+    if (gpRising(gp, 'p2_jump', BIND_GP.jump)) {
+        buyShopCursor(P2);
+    }
+
+    // Sincroniza el resto de botones del J2 con su estado actual para que al cerrar la
+    // tienda no se generen rising-edges falsos (ej. cambiar de arma con D-Pad o recargar).
+    gpPressed(gp, BIND_GP.shoot); // hold, no usa rising
+    gpRising(gp, 'p2_reload',     BIND_GP.reload);
+    gpRising(gp, 'p2_w1',         BIND_GP.w1);
+    gpRising(gp, 'p2_w2',         BIND_GP.w2);
+    gpRising(gp, 'p2_w3',         BIND_GP.w3);
+    gpRising(gp, 'p2_w4',         BIND_GP.w4);
+    gpRising(gp, 'p2_w5',         BIND_GP.w5);
+    gpRising(gp, 'p2_w6',         BIND_GP.w6);
+    gpRising(gp, 'p2_mine',       BIND_GP.placeMine);
 }
 </script>
 </body>
